@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>FNAFflix - Admin + Upload Local</title>
+  <style>
+    *{box-sizing:border-box;margin:0;padding:0}
+    body{background:#000;color:#fff;font-family:Arial,Helvetica,sans-serif;overflow-x:hidden}
+    header{display:flex;align-items:center;justify-content:space-between;padding:14px 18px;background:rgba(0,0,0,0.9);position:sticky;top:0;z-index:10}
+    header h1{color:#e50914;font-size:1.4rem;letter-spacing:1px}
+    main{padding:16px;padding-bottom:110px}
+    .row-title{font-size:1.1rem;margin-bottom:10px}
+    .filmes-row{display:flex;gap:12px;overflow-x:auto;padding-bottom:6px}
+    .filme{flex:0 0 auto;width:150px;cursor:pointer}
+    .filme img{width:100%;border-radius:6px;display:block}
+    .filme p{text-align:center;margin-top:6px;font-size:0.9rem;color:#ddd}
+    .note{color:#999;margin-top:10px;font-size:0.9rem}
+
+    /* modal detalhes */
+    .detalhes{position:fixed;inset:0;background:#000;display:none;flex-direction:column;z-index:30;overflow:auto}
+    .detalhes.active{display:flex}
+    .voltar{position:absolute;left:12px;top:12px;background:rgba(0,0,0,0.6);border:0;color:#fff;width:38px;height:38px;border-radius:50%;font-size:1.1rem;cursor:pointer;z-index:40}
+    .banner-img{width:100%;max-height:42vh;object-fit:cover}
+    .detalhes-content{padding:16px}
+    .titulo{font-size:1.4rem;margin-bottom:6px}
+    .info{color:#bdbdbd;font-size:0.95rem;margin-bottom:12px}
+    .descricao{color:#e6e6e6;line-height:1.4;margin-bottom:14px}
+    .controls{display:flex;gap:10px;align-items:center;margin-bottom:12px}
+    .btn{background:#e50914;border:0;color:#fff;padding:10px 14px;border-radius:6px;cursor:pointer;font-weight:700}
+    .btn.secondary{background:#222;border:1px solid #333;color:#fff}
+    .file-label{background:#111;border:1px dashed #333;padding:8px 10px;border-radius:6px;cursor:pointer;color:#ddd;font-size:0.95rem}
+    video{width:100%;max-height:55vh;background:#000;border-radius:6px;display:block;margin-bottom:10px}
+
+    footer{position:fixed;bottom:0;left:0;right:0;background:linear-gradient(180deg,rgba(0,0,0,0.9),#000);padding:8px 12px;border-top:1px solid #111;display:flex;justify-content:center;gap:12px}
+
+    /* admin */
+    .admin-toggle{position:fixed;right:14px;bottom:14px;z-index:60}
+    .admin-btn{background:#e50914;border:0;color:#fff;padding:10px 14px;border-radius:50px;cursor:pointer}
+    .admin-panel{position:fixed;right:14px;bottom:72px;background:rgba(0,0,0,0.95);border:1px solid #222;padding:12px;border-radius:8px;z-index:70;width:94%;max-width:420px;display:none}
+    .admin-panel.active{display:block}
+    .admin-panel h3{color:#e50914;margin-bottom:8px}
+    .field{margin-bottom:8px}
+    input[type="text"], input[type="url"], textarea{width:100%;padding:8px;border-radius:6px;border:1px solid #333;background:#070707;color:#fff}
+    .small{font-size:0.85rem;color:#bbb;margin-bottom:6px}
+    .admin-list{max-height:220px;overflow:auto;margin-top:8px;border-top:1px solid #222;padding-top:8px}
+    .admin-item{display:flex;align-items:center;gap:8px;justify-content:space-between;padding:6px 0;border-bottom:1px dashed #111}
+    .thumb-small{width:60px;height:85px;object-fit:cover;border-radius:4px;border:1px solid #222}
+    .danger{background:#660000}
+    .help{color:#999;font-size:0.85rem;margin-top:8px}
+    @media(min-width:700px){ .filme{width:180px} .titulo{font-size:1.8rem} .admin-panel{right:20px;bottom:100px} }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>FNAFflix</h1>
+    <div style="color:#aaa;font-size:0.95rem">Catálogo pessoal</div>
+  </header>
+
+  <main>
+    <div class="row-title">Em destaque</div>
+    <div id="catalog" class="filmes-row"></div>
+    <p class="note">Clique no pôster para abrir a página de detalhes. Use o botão Admin para adicionar filmes do teu celular (poster + arquivo de vídeo).</p>
+  </main>
+
+  <!-- tela de detalhes -->
+  <div id="telaDetalhes" class="detalhes" aria-hidden="true">
+    <button class="voltar" onclick="fecharDetalhes()" aria-label="Voltar">⟵</button>
+    <img id="bannerImg" class="banner-img" src="" alt="Banner">
+    <div class="detalhes-content">
+      <div class="titulo" id="detTitle">Título</div>
+      <div class="info" id="detInfo">Ano • Duração • Gênero</div>
+
+      <!-- se o filme tem vídeo salvo no DB, vamos criar source; se não, o user pode usar "Escolher vídeo local" -->
+      <video id="player" controls preload="metadata"></video>
+
+      <div class="controls">
+        <button class="btn" id="playBtn" onclick="playLocal()">▶ Assistir (local)</button>
+        <button class="btn secondary" id="openLinkBtn" style="display:none" onclick="abrirLink()">Abrir link</button>
+      </div>
+
+      <div style="margin-top:8px" class="field">
+        <label class="file-label" for="videoFile">Escolher vídeo (galeria)</label>
+        <input id="videoFile" type="file" accept="video/*" style="display:none">
+        <div id="fileName" style="color:#ddd;font-size:0.95rem;margin-top:6px"></div>
+      </div>
+
+      <div class="descricao" id="detDesc"><strong>Descrição:</strong> sem sinopse.</div>
+    </div>
+  </div>
+
+  <!-- admin toggle -->
+  <div class="admin-toggle">
+    <button id="adminBtn" class="admin-btn">Admin</button>
+  </div>
+
+  <!-- admin panel -->
+  <div id="adminPanel" class="admin-panel" aria-hidden="true">
+    <h3>Área Admin</h3>
+
+    <div id="loginBox">
+      <div class="small">Senha administrativa</div>
+      <input id="adminPass" type="password" placeholder="Digite a senha">
+      <div style="display:flex;justify-content:flex-end;margin-top:8px">
+        <button class="btn" onclick="loginAdmin()">Entrar</button>
+      </div>
+      <div class="help">A senha não aparece no site. Se não lembra, não peça pra mostrar — é só para uso pessoal.</div>
+    </div>
+
+    <div id="controlsBox" style="display:none">
+      <div class="small">Adicionar filme (poster + vídeo do teu celular)</div>
+
+      <div class="field">
+        <div class="small">Título</div>
+        <input id="newTitle" type="text" placeholder="Ex: Five Nights at Freddy's 2">
+      </div>
+
+      <div class="field">
+        <div class="small">Descrição</div>
+        <textarea id="newDesc" rows="3" placeholder="Sinopse..."></textarea>
+      </div>
+
+      <div class="field">
+        <div class="small">Escolher poster (imagem)</div>
+        <label class="file-label" for="posterFile">Escolher poster</label>
+        <input id="posterFile" type="file" accept="image/*" style="display:none">
+        <div style="margin-top:8px;display:flex;align-items:center;gap:8px">
+          <img id="posterThumb" class="thumb-small" src="" alt="" style="display:none">
+          <div id="posterInfo" style="color:#ddd;font-size:0.9rem"></div>
+        </div>
+      </div>
+
+      <div class="field">
+        <div class="small">Escolher vídeo (do teu celular) — será salvo no navegador</div>
+        <label class="file-label" for="videoUploadFile">Escolher vídeo</label>
+        <input id="videoUploadFile" type="file" accept="video/*" style="display:none">
+        <div id="videoInfo" style="color:#ddd;font-size:0.9rem;margin-top:6px"></div>
+      </div>
+
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">
+        <button class="btn" onclick="addFilm()">Adicionar ao catálogo</button>
+        <button class="btn danger" onclick="logoutAdmin()">Sair</button>
+      </div>
+
+      <div class="small" style="margin-top:10px">Filmes no catálogo:</div>
+      <div id="adminList" class="admin-list"></div>
+    </div>
+  </div>
+
+  <footer>
+    <div style="color:#aaa;font-size:0.95rem">Início</div>
+    <div style="color:#aaa;font-size:0.95rem">Minha Conta</div>
+  </footer>
+
+  <script>
+    /* CONFIG */
+    const ADMIN_PASS = 'edson12345627'; // senha usada para login (não exibida)
+    const DB_NAME = 'fnafflix_db_v1';
+    const STORE_NAME = 'films';
+
+    // DOM
+    const catalogEl = document.getElementById('catalog');
+    const adminBtn = document.getElementById('adminBtn');
+    const adminPanel = document.getElementById('adminPanel');
+    const loginBox = document.getElementById('loginBox');
+    const controlsBox = document.getElementById('controlsBox');
+    const adminPassInput = document.getElementById('adminPass');
+    const posterFileInput = document.getElementById('posterFile');
+    const posterThumb = document.getElementById('posterThumb');
+    const posterInfo = document.getElementById('posterInfo');
+    const videoUploadInput = document.getElementById('videoUploadFile');
+    const videoInfo = document.getElementById('videoInfo');
+    const adminList = document.getElementById('adminList');
+
+    // detalhes
+    const tela = document.getElementById('telaDetalhes');
+    const bannerImg = document.getElementById('bannerImg');
+    const detTitle = document.getElementById('detTitle');
+    const detDesc = document.getElementById('detDesc');
+    const detInfo = document.getElementById('detInfo');
+    const player = document.getElementById('player');
+    const videoFileInput = document.getElementById('videoFile');
+    const fileNameEl = document.getElementById('fileName');
+    const openLinkBtn = document.getElementById('openLinkBtn');
+
+    let db = null;
+    let currentItem = null;
+    let currentObjectUrl = null;
+
+    // abrir/fechar admin
+    adminBtn.addEventListener('click', () => {
+      adminPanel.classList.toggle('active');
+    });
+
+    function openDB(){
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = function(e){
+          const idb = e.target.result;
+          if(!idb.objectStoreNames.contains(STORE_NAME)){
+            const store = idb.createObjectStore(STORE_NAME, { keyPath: 'id', autoIncrement: true });
+            // index por title
+            store.createIndex('title', 'title', { unique: false });
+          }
+        };
+        req.onsuccess = function(){ db = req.result; resolve(db); };
+        req.onerror = function(e){ reject(e); };
+      });
+    }
+
+    function addFilmToDB(item){
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        const store = tx.objectStore(STORE_NAME);
+        const r = store.add(item);
+        r.onsuccess = ()=> resolve(r.result);
+        r.onerror = (e)=> reject(e);
+      });
+    }
+
+    function getAllFilmsFromDB(){
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readonly');
+        const store = tx.objectStore(STORE_NAME);
+        const req = store.getAll();
+        req.onsuccess = ()=> resolve(req.result);
+        req.onerror = (e)=> reject(e);
+      });
+    }
+
+    function deleteFilmFromDB(id){
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        const store = tx.objectStore(STORE_NAME);
+        const req = store.delete(id);
+        req.onsuccess = ()=> resolve();
+        req.onerror = (e)=> reject(e);
+      });
+    }
+
+    function updateFilmInDB(item){
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        const store = tx.objectStore(STORE_NAME);
+        const req = store.put(item);
+        req.onsuccess = ()=> resolve();
+        req.onerror = (e)=> reject(e);
+      });
+    }
+
+    // inicializa DB e carrega catálogo
+    (async function init(){
+      try{
+        await openDB();
+        let films = await getAllFilmsFromDB();
+        // se vazio, adiciona um item exemplo sem vídeo
+        if(!films || films.length === 0){
+          const example = {
+            title: "Five Nights at Freddy's 2 (FNAF 2)",
+            desc: "Coloque a sinopse aqui.",
+            posterBlob: null, // null -> fallback to URL
+            posterUrlFallback: "https://upload.wikimedia.org/wikipedia/en/2/2c/Five_Nights_at_Freddy%27s_2_poster.png",
+            videoBlob: null, // vídeo salvo como blob se fizer upload
+            createdAt: Date.now()
+          };
+          await addFilmToDB(example);
+          films = await getAllFilmsFromDB();
+        }
+        renderCatalog(films);
+        renderAdminList(films);
+      }catch(e){
+        console.error('Erro init DB', e);
+      }
+    })();
+
+    // render catalog
+    async function renderCatalog(films){
+      if(!films) films = await getAllFilmsFromDB();
+      catalogEl.innerHTML = '';
+      films.forEach(item=>{
+        const div = document.createElement('div');
+        div.className = 'filme';
+        const imgSrc = item.posterBlob ? URL.createObjectURL(item.posterBlob) : (item.posterUrlFallback || '');
+        div.innerHTML = `<img src="${imgSrc}" alt="${escapeHtml(item.title)}"><p>${escapeHtml(item.title)}</p>`;
+        div.addEventListener('click', ()=> openDetailsFor(item.id));
+        catalogEl.appendChild(div);
+      });
+    }
+
+    async function renderAdminList(films){
+      if(!films) films = await getAllFilmsFromDB();
+      adminList.innerHTML = '';
+      films.forEach(item=>{
+        const div = document.createElement('div');
+        div.className = 'admin-item';
+        const thumb = item.posterBlob ? URL.createObjectURL(item.posterBlob) : item.posterUrlFallback || '';
+        div.innerHTML = `
+          <div style="display:flex;align-items:center;gap:8px">
+            <img src="${thumb}" class="thumb-small" alt="">
+            <div style="max-width:200px">
+              <div style="font-weight:700">${escapeHtml(item.title)}</div>
+              <div style="color:#bbb;font-size:0.85rem">${item.videoBlob ? 'Vídeo salvo localmente' : 'Sem vídeo'}</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:6px">
+            <button class="btn" onclick="editFilm(${item.id})">Editar</button>
+            <button class="btn danger" onclick="deleteFilmConfirm(${item.id})">Excluir</button>
+          </div>
+        `;
+        adminList.appendChild(div);
+      });
+    }
+
+    // abrir detalhes
+    async function openDetailsFor(id){
+      const tx = db.transaction(STORE_NAME,'readonly');
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.get(id);
+      req.onsuccess = function(){
+        const item = req.result;
+        if(!item) return;
+        currentItem = item;
+        bannerImg.src = item.posterBlob ? URL.createObjectURL(item.posterBlob) : (item.posterUrlFallback || '');
+        detTitle.textContent = item.title || 'Sem título';
+        detDesc.innerHTML = '<strong>Descrição:</strong> ' + (item.desc || '');
+        detInfo.textContent = ''; // poderia mostrar meta
+        // limpa player
+        if(currentObjectUrl){ URL.revokeObjectURL(currentObjectUrl); currentObjectUrl = null; }
+        player.pause();
+        player.removeAttribute('src');
+        while(player.firstChild) player.removeChild(player.firstChild);
+        // se o item tem vídeo salvo, cria objectURL e coloca no player
+        if(item.videoBlob){
+          const url = URL.createObjectURL(item.videoBlob);
+          currentObjectUrl = url;
+          player.src = url;
+          player.load();
+        }
+        document.getElementById('fileName').textContent = '';
+        tela.classList.add('active');
+        tela.setAttribute('aria-hidden','false');
+      };
+    }
+
+    function fecharDetalhes(){
+      tela.classList.remove('active');
+      tela.setAttribute('aria-hidden','true');
+      player.pause();
+      if(currentObjectUrl){ URL.revokeObjectURL(currentObjectUrl); currentObjectUrl = null; }
+      document.getElementById('fileName').textContent = '';
+      // limpa input file
+      videoFileInput.value = '';
+    }
+
+    // escolher arquivo local dentro da tela de detalhes (apenas para tocar nessa sessão)
+    videoFileInput.addEventListener('change', function(e){
+      const file = e.target.files[0];
+      if(!file) return;
+      if(!file.type.startsWith('video/')){ alert('Escolhe um arquivo de vídeo.'); return; }
+      if(currentObjectUrl) URL.revokeObjectURL(currentObjectUrl);
+      const url = URL.createObjectURL(file);
+      currentObjectUrl = url;
+      player.src = url;
+      player.load();
+      document.getElementById('fileName').textContent = file.name + ' (' + Math.round(file.size/1024/1024) + ' MB)';
+    });
+
+    function playLocal(){
+      if(player.src && player.src !== ''){
+        player.play().catch(()=>{ /* autoplay bloqueado */ });
+      } else {
+        alert('Nenhum vídeo disponível. No detalhe, usa "Escolher vídeo (galeria)" ou adiciona o arquivo pelo Admin.');
+      }
+    }
+
+    // abrir link (não usado aqui)
+    function abrirLink(){ alert('Nenhum link configurado. Use o player local ou suba o vídeo via Admin.'); }
+
+    // ---------- ADMIN ----------
+    function loginAdmin(){
+      const v = adminPassInput.value || '';
+      if(v === ADMIN_PASS){
+        loginBox.style.display = 'none';
+        controlsBox.style.display = 'block';
+        adminPanel.setAttribute('aria-hidden','false');
+        refreshAdminList();
+      } else {
+        alert('Senha incorreta.');
+      }
+    }
+
+    function logoutAdmin(){
+      adminPassInput.value = '';
+      loginBox.style.display = 'block';
+      controlsBox.style.display = 'none';
+      adminPanel.setAttribute('aria-hidden','true');
+    }
+
+    // preview poster upload
+    posterFileInput.addEventListener('change', function(e){
+      const f = e.target.files[0];
+      if(!f) return;
+      if(!f.type.startsWith('image/')){ alert('Escolhe uma imagem.'); return; }
+      const reader = new FileReader();
+      reader.onload = function(evt){
+        posterThumb.src = evt.target.result;
+        posterThumb.style.display = 'block';
+        posterInfo.textContent = f.name + ' (' + Math.round(f.size/1024) + ' KB)';
+        posterThumb.dataset.blob = evt.target.result; // base64 string as fallback (but we prefer storing Blob)
+      };
+      reader.readAsDataURL(f);
+    });
+
+    // info video upload
+    videoUploadInput.addEventListener('change', function(e){
+      const f = e.target.files[0];
+      if(!f) return;
+      if(!f.type.startsWith('video/')){ alert('Escolhe um arquivo de vídeo.'); return; }
+      // warn if big
+      const sizeMB = Math.round(f.size/1024/1024);
+      if(sizeMB > 200){
+        if(!confirm('O arquivo tem ' + sizeMB + ' MB. Armazenar grandes arquivos no navegador pode ocupar muito espaço. Deseja continuar?')) {
+          videoUploadInput.value = '';
+          videoInfo.textContent = '';
+          return;
+        }
+      }
+      videoInfo.textContent = f.name + ' (' + sizeMB + ' MB)';
+      // keep file object in dataset temporarily (can't store File object in dataset, so keep in variable)
+      videoUploadInput._selectedFile = f;
+    });
+
+    // adicionar filme (guardar posterBlob e videoBlob no IndexedDB)
+    async function addFilm(){
+      const title = document.getElementById('newTitle').value.trim();
+      const desc = document.getElementById('newDesc').value.trim();
+      if(!title){ alert('Coloca um título.'); return; }
+
+      // poster
+      let posterBlob = null;
+      if(posterFileInput.files && posterFileInput.files[0]){
+        posterBlob = posterFileInput.files[0];
+      }
+
+      // video
+      let videoBlob = null;
+      if(videoUploadInput.files && videoUploadInput.files[0]){
+        videoBlob = videoUploadInput.files[0];
+      }
+
+      const item = {
+        title,
+        desc,
+        posterBlob: posterBlob || null,
+        posterUrlFallback: posterBlob ? null : "https://upload.wikimedia.org/wikipedia/en/2/2c/Five_Nights_at_Freddy%27s_2_poster.png",
+        videoBlob: videoBlob || null,
+        createdAt: Date.now()
+      };
+
+      try{
+        await addFilmToDB(item);
+        const films = await getAllFilmsFromDB();
+        renderCatalog(films);
+        renderAdminList(films);
+        // limpar campos
+        document.getElementById('newTitle').value = '';
+        document.getElementById('newDesc').value = '';
+        posterFileInput.value = '';
+        posterThumb.src = '';
+        posterThumb.style.display = 'none';
+        posterInfo.textContent = '';
+        videoUploadInput.value = '';
+        videoInfo.textContent = '';
+        alert('Filme adicionado ao catálogo!');
+      }catch(e){
+        console.error('Erro salvar', e);
+        alert('Erro ao salvar o filme.');
+      }
+    }
+
+    async function refreshAdminList(){
+      const films = await getAllFilmsFromDB();
+      renderAdminList(films);
+    }
+
+    async function deleteFilmConfirm(id){
+      if(!confirm('Excluir este filme do catálogo?')) return;
+      await deleteFilmFromDB(id);
+      const films = await getAllFilmsFromDB();
+      renderCatalog(films);
+      renderAdminList(films);
+    }
+
+    async function editFilm(id){
+      // função simples: carrega dados para campos e deleta o antigo, ao salvar será recriado
+      const tx = db.transaction(STORE_NAME,'readonly');
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.get(id);
+      req.onsuccess = function(){
+        const item = req.result;
+        if(!item) return;
+        document.getElementById('newTitle').value = item.title || '';
+        document.getElementById('newDesc').value = item.desc || '';
+        if(item.posterBlob){
+          posterThumb.src = URL.createObjectURL(item.posterBlob);
+          posterThumb.style.display = 'block';
+          posterInfo.textContent = 'Poster carregado (editar e adicionar para salvar)';
+        } else if(item.posterUrlFallback){
+          posterThumb.src = item.posterUrlFallback;
+          posterThumb.style.display = 'block';
+          posterInfo.textContent = 'Poster fallback';
+        }
+        if(item.videoBlob){
+          videoInfo.textContent = 'Vídeo salvo localmente (será substituído se escolher outro)';
+        } else {
+          videoInfo.textContent = 'Sem vídeo salvo';
+        }
+        // remove antigo
+        deleteFilmConfirm(id);
+      };
+    }
+
+    // helper escape
+    function escapeHtml(str){ return String(str||'').replace(/[&<>"']/g, function(m){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":"&#39;"}[m]; }); }
+
+    // shortcuts to trigger hidden inputs
+    document.querySelector('label[for="posterFile"]').addEventListener('click', ()=> posterFileInput.click());
+    document.querySelector('label[for="videoUploadFile"]').addEventListener('click', ()=> videoUploadInput.click());
+    document.querySelector('label[for="videoFile"]').addEventListener('click', ()=> videoFileInput.click());
+
+    // handle object URLs cleanup when unloading page
+    window.addEventListener('beforeunload', () => {
+      // revoke any URLs created (best effort)
+    });
+
+  </script>
+</body>
+</html>
